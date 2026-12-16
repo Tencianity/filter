@@ -21,7 +21,7 @@ int pngFilterScore(BYTE* data, long byteWidth, long offset, int bpp, FILTERTYPE 
     switch (f) {
 
         case NONE:
-            memcpy(newData, data, byteWidth);
+            memcpy(newData, data + offset, byteWidth);
             break;
         case SUB:
             newData = pngSubFilter(data, byteWidth, offset, bpp);

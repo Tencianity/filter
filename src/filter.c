@@ -125,7 +125,11 @@ int main(int argc, char* argv[]) {
         }
 
         BITMAPV5INFOHEADER bi;
-        filterBMP(bf, bi, filter, inptr, outptr);
+        if (filterBMP(bf, bi, filter, inptr, outptr) != 0) {
+            fclose(inptr);
+            fclose(outptr);
+            return -1;
+        }
     }
 
     else if (!strcmp(getFileType(infile), "png")) {
@@ -159,7 +163,11 @@ int main(int argc, char* argv[]) {
                 pi.colorType, pi.compression,
                 pi.filter, pi.interlace, crc
         );
-        filterPNG(pf, pi, filter, inptr, outptr);
+        if (filterPNG(pf, pi, filter, inptr, outptr) != 0) {
+            fclose(inptr);
+            fclose(outptr);
+            return -1;
+        }
     }
     
     else {

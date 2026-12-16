@@ -426,7 +426,7 @@ DATASTREAM pngPushPixels(BYTE* image, long dataSize,
 
     // Reassure global bytesPerPixel is set correctly
     bytesPerPixel = pngBytesPerPixel(colorType, bitDepth);
-    long compressedSizeEstimate = dataSize / 2;
+    uLong compressedSizeEstimate = compressBound((uLong) dataSize);
     BYTE* uncompressedData = calloc(dataSize, sizeof(BYTE));
     BYTE* compressedData = calloc(compressedSizeEstimate, sizeof(BYTE));
 
@@ -447,14 +447,11 @@ DATASTREAM pngPushPixels(BYTE* image, long dataSize,
 
     printf("Starting scanline filtering...\n");
     for (int i = 0; i < height; i++) {
-        // {noneScore, subScore, upScore, averageScore, paethScore}
-        long currImageRow = i * imageByteWidth;
-        
-        // Select the best byte-filter for the scanline
+        imageOffset = i * imageByteWidth;
         FILTERTYPE bestFilter = NONE;
         int lowestScore = 999999;
         for (FILTERTYPE f = NONE; f <= PAETH; f++) {
-            int newScore = pngFilterScore(image + currImageRow, imageByteWidth, imageOffset, bytesPerPixel, f);
+            int newScore = pngFilterScore(image, imageByteWidth, imageOffset, bytesPerPixel, f);
             if (newScore < lowestScore) {
                 lowestScore = newScore;
                 bestFilter = f;
@@ -532,23 +529,8 @@ void pngEncode(PNGHEADER pf, PNGINFOHEADER pi, DATASTREAM ds,
     
     long dataSize = ds.length;
     BYTE* data = ds.data;
-    DWORD numIdatChunks = 0;
+    int wroteIdat = 0;
 
-    // Get the size of IDAT chunks and how many there should be
-    for (int i = 0; i < numChunks; i++) {
-
-        char* type = pngChunkType(chunks[i]);
-        if (!strcmp(type, "IDAT")) {
-            numIdatChunks++;
-        }
-        free(type);
-    }
-
-    // Assure correct amount of data goes into each IDAT chunk
-    DWORD chunkSize = dataSize / numIdatChunks;
-    DWORD overflowBytes = dataSize % chunkSize;
-    long imageIndex = 0;
-    
     for (int i = 0; i < numChunks; i++) {
 
         char* type = pngChunkType(chunks[i]);
@@ -568,26 +550,22 @@ void pngEncode(PNGHEADER pf, PNGINFOHEADER pi, DATASTREAM ds,
         }
 
         else if (!strcmp(type, "IDAT")) {
-            if (--numIdatChunks == 0 && overflowBytes != 0)
-                chunkSize = overflowBytes;
-            
-            // Keep length and type the same
-            // Write new compressed data and CRC32
-            chunks[i].length = is_little_endian() ? 
-                reverseLong(chunkSize) : chunkSize;
-            
-            memcpy(chunks[i].data, data + imageIndex, chunkSize);
+            // The old file's IDAT sizes don't match the new compressed bytes.
+            // Write the whole result once; splitting it truncated the zlib stream.
+            if (!wroteIdat && data != NULL && dataSize > 0) {
+                PNGCHUNK idat;
+                memcpy(idat.type, "IDAT", 4);
+                idat.data = data;
+                idat.length = is_little_endian() ? reverseLong((DWORD) dataSize) : (DWORD) dataSize;
+                idat.crc = is_little_endian() ?
+                    reverseLong(pngCalculateCRC(idat)) : pngCalculateCRC(idat);
 
-            chunks[i].crc = is_little_endian() ?
-                reverseLong(pngCalculateCRC(chunks[i])) : pngCalculateCRC(chunks[i]);
-
-
-            // Write recalculated data to outfile
-            fwrite(&chunks[i].length, sizeof(DWORD), 1, outfile);
-            fwrite(&chunks[i].type, sizeof(char), 4, outfile);
-            fwrite(chunks[i].data, sizeof(BYTE), chunkSize, outfile);
-            fwrite(&chunks[i].crc, sizeof(DWORD), 1, outfile);
-            imageIndex += chunkSize;
+                fwrite(&idat.length, sizeof(DWORD), 1, outfile);
+                fwrite(idat.type, sizeof(char), 4, outfile);
+                fwrite(data, sizeof(BYTE), dataSize, outfile);
+                fwrite(&idat.crc, sizeof(DWORD), 1, outfile);
+                wroteIdat = 1;
+            }
         }
         free(type);
     }
